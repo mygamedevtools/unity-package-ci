@@ -165,6 +165,8 @@ jobs:
         buildMethod: ${{ inputs.unitypackage-export-method }}
         projectPath: "."
         allowDirtyBuild: true
+        # v5 defaults to generation 3, which game-ci no longer publishes for new Unity patches.
+        containerRegistryImageVersion: 4
       env:
         UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}

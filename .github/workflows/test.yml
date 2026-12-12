@@ -108,6 +108,9 @@ jobs:
           # Without a GPU the editor renders through llvmpipe, which made scene-loader's
           # play mode suite take 6 to 18 minutes instead of seconds.
           customParameters: ${{ !inputs.graphics && '-nographics' || '' }}
+          # game-ci publishes new Unity patches only as generation 4 images (Ubuntu 24.04).
+          # detect-unity-versions.yml checks for this generation's tag.
+          containerRegistryImageVersion: 4
 
       # The Codecov uploader takes paths, not glob patterns, so list the results first.
       - name: Find Coverage Results

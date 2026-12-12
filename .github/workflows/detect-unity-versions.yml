@@ -30,9 +30,10 @@ jobs:
 
           # The image game-ci/unity-test-runner@v4 pulls on a Linux runner: its game-ci
           # CLI defaults tests to StandaloneLinux64 (the linux-il2cpp module on Unity
-          # 2020+) with containerRegistryImageVersion 3. Keep in sync with test.yml.
+          # 2020+), and test.yml pins containerRegistryImageVersion 4. Keep in sync with
+          # test.yml and packaging.yml.
           IMAGE_PREFIX="ubuntu"
-          IMAGE_SUFFIX="linux-il2cpp-3"
+          IMAGE_SUFFIX="linux-il2cpp-4"
 
           # Every request uses `curl --retry 2`: it retries timeouts and HTTP 408, 429,
           # 500, 502, 503 and 504 (not 404) after 1s, then 2s. A failed Unity API call
