@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       version-streams:
-        description: 'Optional override, comma-separated (e.g. "6000.0,6000.3"). Empty = auto-detect every active LTS stream plus the latest non-LTS stable stream.'
+        description: 'Optional override, comma-separated (e.g. "6000.0,6000.3"). Empty = auto-detect the active LTS streams plus the latest non-LTS stable stream when it is newer than every LTS, at most 3 (the newest).'
         required: false
         default: ''
         type: string
@@ -53,12 +53,22 @@ jobs:
               echo "::error::Unity release API query failed"
               exit 1
             }
-            STREAM_LIST=$(echo "$LTS" | jq -r '.results[].version | split(".")[0:2] | join(".")')
+            STREAM_LIST=$(echo "$LTS" | jq -r '.results[].version | split(".")[0:2] | join(".")' | sort -Vu)
+            NEWEST_LTS=$(tail -1 <<< "$STREAM_LIST")
 
             # SUPPORTED is the stable non-LTS track; prereleases live in the separate
             # BETA/ALPHA streams, so its newest entry is the latest non-beta stream.
+            # Once a newer LTS ships (6000.7 after 6000.6), that LTS supersedes it, so
+            # the non-LTS stream is only tested while it is the newest stream.
             if SUP=$(curl -sf --retry 2 "$API?stream=SUPPORTED&limit=25&order=RELEASE_DATE_DESC"); then
-              STREAM_LIST+=$'\n'$(echo "$SUP" | jq -r '.results[].version | split(".")[0:2] | join(".")' | sort -V | tail -1)
+              NON_LTS=$(echo "$SUP" | jq -r '.results[].version | split(".")[0:2] | join(".")' | sort -V | tail -1)
+              if [ -z "$NON_LTS" ]; then
+                :
+              elif [ "$NON_LTS" != "$NEWEST_LTS" ] && [ "$(printf '%s\n' "$NEWEST_LTS" "$NON_LTS" | sort -V | tail -1)" = "$NON_LTS" ]; then
+                STREAM_LIST+=$'\n'"$NON_LTS"
+              else
+                echo "Skipping non-LTS stream $NON_LTS: LTS stream $NEWEST_LTS supersedes it"
+              fi
             else
               echo "::warning::Could not query the non-LTS (SUPPORTED) stream; testing LTS only"
             fi
@@ -73,8 +83,7 @@ jobs:
           fi
           echo "Unity streams ($MODE): ${STREAMS[*]}"
 
-          VERSIONS="["
-          FIRST=true
+          RESOLVED=()
           MISSING=""
 
           for STREAM in "${STREAMS[@]}"; do
@@ -111,19 +120,12 @@ jobs:
             done
 
             if [ -n "$VERSION" ]; then
-              if [ "$FIRST" = true ]; then
-                FIRST=false
-              else
-                VERSIONS+=","
-              fi
-              VERSIONS+="\"$VERSION\""
+              RESOLVED+=("$VERSION")
               echo "Detected Unity $STREAM: $VERSION"
             else
               MISSING+=" $STREAM"
             fi
           done
-
-          VERSIONS+="]"
 
           if [ -n "$MISSING" ]; then
             if [ "$MODE" = "pinned" ]; then
@@ -136,10 +138,23 @@ jobs:
             echo "::warning::No unityci/editor image yet for stream(s):$MISSING"
           fi
 
-          if [ "$FIRST" = true ]; then
+          if [ ${#RESOLVED[@]} -eq 0 ]; then
             echo "::error::No Unity versions resolved for any stream"
             exit 1
           fi
+
+          # Every stream is a test job per package, so auto mode tests at most
+          # MAX_STREAMS: the newest that resolved. STREAMS is sorted oldest first, and
+          # capping after the image check means a stream still waiting for its image
+          # doesn't push out one that has it. Pinned streams are never capped.
+          MAX_STREAMS=3
+          if [ "$MODE" = "auto" ] && [ ${#RESOLVED[@]} -gt "$MAX_STREAMS" ]; then
+            DROP=$(( ${#RESOLVED[@]} - MAX_STREAMS ))
+            echo "Testing the newest $MAX_STREAMS streams; dropping Unity ${RESOLVED[*]:0:DROP}"
+            RESOLVED=("${RESOLVED[@]:DROP}")
+          fi
+
+          VERSIONS=$(printf '%s\n' "${RESOLVED[@]}" | jq -Rnc '[inputs]')
 
           echo "versions=$VERSIONS" >> "$GITHUB_OUTPUT"
           echo "Output matrix: $VERSIONS"
